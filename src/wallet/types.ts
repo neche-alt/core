@@ -85,6 +85,17 @@ export interface WalletConnectOptions {
    * Callback invoked whenever connection progress state changes.
    */
   onProgress?: (progress: WalletConnectionProgress) => void;
+  /**
+   * Optional `AbortSignal` to cancel a pending connection (#282).
+   *
+   * Aborting before any wallet interaction starts returns
+   * `SorokitErrorCode.OPERATION_ABORTED` without touching the adapter.
+   * Aborting while the connection is pending — during an adapter `connect()`
+   * wait, its timeout window, or a retry backoff — returns the same code and
+   * stops further retries. The signal's `abort` listener is removed as soon as
+   * the connection settles either way.
+   */
+  signal?: AbortSignal;
 }
 
 export type WalletCapabilityId =
@@ -121,6 +132,12 @@ export interface SignTransactionInput {
   accountToSign?: string;
   /** Optional: list of signer public keys expected to co-sign this transaction */
   signers?: string[];
+  /**
+   * Optional: cancels this signing request while it is still queued behind
+   * another wallet prompt (#279). Aborting after the prompt has opened does
+   * not close it — the wallet's own result is still returned.
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /**

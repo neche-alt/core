@@ -70,10 +70,13 @@ export enum SorokitErrorCode {
   WALLET_CONNECT_FAILED = "WALLET_CONNECT_FAILED",
   WALLET_SIGN_REJECTED = "WALLET_SIGN_REJECTED",
   WALLET_SIGN_FAILED = "WALLET_SIGN_FAILED",
+  WALLET_SIGN_BUSY = "WALLET_SIGN_BUSY",
+  WALLET_SIGN_CANCELLED = "WALLET_SIGN_CANCELLED",
   WALLET_BROWSER_ONLY = "WALLET_BROWSER_ONLY",
   ACCOUNT_NOT_FOUND = "ACCOUNT_NOT_FOUND",
   ACCOUNT_FETCH_FAILED = "ACCOUNT_FETCH_FAILED",
   TX_BUILD_FAILED = "TX_BUILD_FAILED",
+  BATCH_INVOCATION_FAILED = "BATCH_INVOCATION_FAILED",
   TX_SIMULATE_FAILED = "TX_SIMULATE_FAILED",
   TX_SUBMIT_FAILED = "TX_SUBMIT_FAILED",
   INVALID_TRANSACTION = "INVALID_TRANSACTION",
@@ -100,6 +103,8 @@ export enum SorokitErrorCode {
   UNSUPPORTED_NETWORK = "UNSUPPORTED_NETWORK",
   SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE",
   OPERATION_TIMEOUT = "OPERATION_TIMEOUT",
+  /** The caller aborted the operation before it completed (#282). */
+  OPERATION_ABORTED = "OPERATION_ABORTED",
   INVALID_CONFIG = "INVALID_CONFIG",
   INVALID_ADDRESS = "INVALID_ADDRESS",
   MAINNET_SAFETY_LIMIT = "MAINNET_SAFETY_LIMIT",
@@ -150,7 +155,10 @@ export function classifyError(code: SorokitErrorCode): SorokitErrorCategory {
   ) {
     return SorokitErrorCategory.VALIDATION;
   }
-  if (code === SorokitErrorCode.OPERATION_TIMEOUT)
+  if (
+    code === SorokitErrorCode.OPERATION_TIMEOUT ||
+    code === SorokitErrorCode.OPERATION_ABORTED
+  )
     return SorokitErrorCategory.TIMEOUT;
   if (
     [
@@ -174,6 +182,7 @@ export function classifyError(code: SorokitErrorCode): SorokitErrorCategory {
   if (code.startsWith("WALLET")) return SorokitErrorCategory.WALLET;
   if (
     code === SorokitErrorCode.INVALID_TRANSACTION ||
+    code === SorokitErrorCode.BATCH_INVOCATION_FAILED ||
     code.startsWith("TX_") ||
     code.startsWith("ROUTER_")
   )

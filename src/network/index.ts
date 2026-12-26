@@ -207,6 +207,7 @@ export {
 export type {
   EndpointHealth,
   EndpointFailoverOptions,
+  EndpointFailoverEvent,
   EndpointHealthCheckResult,
 } from "./endpointFailover";
 
@@ -228,3 +229,11 @@ export type {
 // ─── Request Deduplication (#76) ─────────────────────────────────────────────
 export { createRequestDeduplicator } from "./requestDedup";
 export type { DedupConfig, RequestDeduplicator } from "./requestDedup";
+
+// ─── Provider error classification (#387) ─────────────────────────────────
+export { classifyProviderError, isRetryableProviderError } from "./retryClassifier";
+export type { ClassifiedProviderError, ProviderErrorCategory } from "./retryClassifier";
+
+// ─── Request-scoped network configuration (#383) ──────────────────────────
+export { resolveRequestNetwork, withNetworkScope } from "./requestScopedNetwork";
+export type { NetworkScope, RequestNetworkOptions } from "./requestScopedNetwork";

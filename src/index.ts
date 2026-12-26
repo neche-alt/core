@@ -79,6 +79,9 @@ export type {
   SorokitClient,
   SorokitClientConfig,
   HealthCheckReport,
+  RequestCallOptions,
+  CallOptionsOrTimeout,
+  GetAccountsBatchCallOptions,
 } from "./client/createSorokitClient";
 export {
   checkStellarSdkVersionCompatibility,
@@ -180,6 +183,18 @@ export {
 } from "./wallet/adapters";
 export type { WalletConnectAdapterConfig } from "./wallet/adapters";
 export type { RabetProvider } from "./wallet/adapters";
+export {
+  SigningPromptQueue,
+  getSharedSigningPromptQueue,
+  resetSharedSigningPromptQueues,
+  DEFAULT_SIGNING_PROMPT_QUEUE_SIZE,
+} from "./wallet/adapters";
+export type {
+  SigningPromptMode,
+  SigningPromptQueueConfig,
+  SigningPromptQueueState,
+  SigningPromptRunOptions,
+} from "./wallet/adapters";
 
 // ─── Wallet types ─────────────────────────────────────────────────────────────
 export { WalletType } from "./wallet/types";
@@ -303,6 +318,21 @@ export type {
   CursorStore,
   EventDeduplicationStore,
 } from "./streaming/cursorStore";
+// ─── Visibility-aware stream lifecycle (#280) ─────────────────────────────────
+export {
+  createVisibilityAwareStream,
+  createVisibilityLifecycle,
+  readVisibilityState,
+  resolveVisibilityTarget,
+} from "./streaming/visibilityLifecycle";
+export type {
+  VisibilityAwareStreamHandle,
+  VisibilityAwareStreamOptions,
+  VisibilityLifecycleHandle,
+  VisibilityLifecycleOptions,
+  VisibilityListenerTarget,
+  VisibilityState,
+} from "./streaming/visibilityLifecycle";
 export type {
   CheckNetworkHealthOptions,
   NetworkEndpointHealth,
@@ -509,6 +539,21 @@ export type {
   SigningRequest,
   SigningStatus,
 } from "./transaction/signingCoordinator";
+export {
+  buildMultiSigProgressView,
+  buildMultiSigProgressFromSigningRequest,
+} from "./transaction/multiSigProgress";
+export type {
+  MultiSigSignerStatus,
+  MultiSigCollectionStatus,
+  MultiSigSignerDescriptor,
+  MultiSigSignerFailure,
+  MultiSigProgressInput,
+  MultiSigSignerProgressItem,
+  MultiSigProgressA11y,
+  MultiSigProgressView,
+  SigningRequestProgressOptions,
+} from "./transaction/multiSigProgress";
 
 // ─── Time-locked transaction scheduling (#587) ────────────────────────────────
 export {
@@ -574,6 +619,20 @@ export {
   DEFAULT_PRIORITY_MULTIPLIERS,
 } from "./transaction/estimateFee";
 export {
+  formatFeeEstimatePresentation,
+  formatStroopsToExactXlm,
+  DEFAULT_LARGE_FEE_WARNING_STROOPS,
+  STROOPS_PER_XLM_BIGINT,
+} from "./transaction/feePresentation";
+export type {
+  FeeChargeKind,
+  FeeUncertaintyLevel,
+  FeePresentationInput,
+  FeeUncertaintyInfo,
+  FeeDevtoolsSummary,
+  FormattedFeePresentation,
+} from "./transaction/feePresentation";
+export {
   findSwapPath,
   buildPathPaymentTransaction,
   describeRouterSwapFailure,
@@ -615,6 +674,8 @@ export type {
   StreamEventListener,
   StreamEventUnsubscribe,
 } from "./streaming/streamEventEmitter";
+export { BoundedIngestionQueue, createBoundedIngestionQueue, QueueFullError } from "./streaming/boundedIngestionQueue";
+export type { BoundedQueueConfig, QueuedEvent, OverflowStrategy } from "./streaming/boundedIngestionQueue";
 export { streamTransactions } from "./transaction/streamTransactions";
 export {
   streamTransactionsSSE,
@@ -706,6 +767,31 @@ export type {
   WebhookPayload,
   WebhookEventDetails,
 } from "./transaction/webhooks";
+
+// ─── Transaction submission lifecycle callbacks (#278) ────────────────────────
+export {
+  onTransactionLifecycle,
+  clearLifecycleListeners,
+  getLifecycleListenerCount,
+  emitLifecycleEvent,
+  generateSubmissionId,
+} from "./transaction/lifecycleCallbacks";
+export type {
+  TransactionLifecycleStage,
+  TransactionLifecycleOutcome,
+  TransactionLifecycleEventName,
+  TransactionLifecycleEvent,
+  TransactionLifecycleListener,
+  LifecycleUnsubscribe,
+  BuildingEvent,
+  SigningEvent,
+  SubmittingEvent,
+  ConfirmedEvent,
+  FailedEvent,
+  RejectedEvent,
+  TimedOutEvent,
+} from "./transaction/lifecycleCallbacks";
+export type { SubmitTransactionOptions } from "./transaction/submitTransaction";
 
 // ─── Payment notifications (fix.md) ───────────────────────────────────────────
 export {
@@ -847,6 +933,24 @@ export {
 } from "./shared/mainnetSafety";
 export type { MainnetSafetyOptions } from "./shared/mainnetSafety";
 export { getTransactionStatus } from "./transaction/status";
+// ─── Persisted submission state for server workers (#378) ─────────────────────
+export {
+  createInMemorySubmissionStateStore,
+  createHorizonSubmissionStatusProvider,
+  createSubmissionStateTracker,
+  serializeSubmissionState,
+  parseSubmissionState,
+} from "./transaction/submissionState";
+export type {
+  TransactionSubmissionState,
+  TransactionSubmissionRecord,
+  TransactionSubmissionError,
+  SubmissionStateStore,
+  SubmissionStatusProvider,
+  SubmissionResumeOutcome,
+  SubmissionStateTracker,
+  SubmissionStateTrackerOptions,
+} from "./transaction/submissionState";
 export { buildSetOptionsTransaction } from "./transaction/setOptions";
 export { buildAtomicSwap } from "./transaction/atomicSwap";
 export type { SetOptionsParams } from "./transaction/types";
@@ -915,6 +1019,17 @@ export type {
   SafeSimulationResult,
   SimulateContractSafeOptions,
 } from "./soroban/simulateContractSafe";
+
+// ─── Soroban authorization entry inspection (#319 guide) ─────────────────────
+export {
+  inspectAuthEntry,
+  diagnoseAuthorizationFailure,
+} from "./soroban/authEntryInspector";
+export type {
+  AuthEntryCredential,
+  AuthEntryInspection,
+  AuthorizationDiagnostic,
+} from "./soroban/authEntryInspector";
 export {
   decodeAbiValue,
   decodeContractValue,
@@ -987,9 +1102,12 @@ export type {
   StaleMetadataCheckResult,
   InvalidateMetadataInput,
 } from "./soroban/contractMetadataCompatibility";
-// ─── Contract error decoding (#391) ───────────────────────────────────────────
+// ─── Contract error decoding (#391, #368) ─────────────────────────────────────
 export {
   decodeContractError,
+  decodeContractErrorSafe,
+  createContractErrorMap,
+  mergeContractErrorMaps,
   DEFAULT_CONTRACT_ERROR_MAP,
   FACTORY_CONTRACT_ERRORS,
   ROUTER_CONTRACT_ERRORS,
@@ -1006,7 +1124,12 @@ export {
 export type {
   ContractErrorInfo,
   ContractErrorMap,
+  ContractErrorMapEntry,
+  ContractErrorDecodeOptions,
   DecodedContractError,
+  InvocationTraceEntry,
+  NestedContractFailureNode,
+  NestedContractFailureTree,
 } from "./soroban/contractErrors";
 export { ContractInteractionBuilder, createContractInteractionBuilder } from "./soroban";
 export type {
@@ -1080,9 +1203,19 @@ export type {
 export { buildContractDeploy } from "./soroban/deployContract";
 export {
   validateContractWasm,
+  computeContractWasmDigest,
+  buildContractWasmValidationReport,
   MAX_WASM_SIZE,
+  CONTRACT_WASM_DIGEST_ALGORITHM,
+  CONTRACT_WASM_VALIDATION_CHECKS,
+  CONTRACT_WASM_PROVENANCE_LIMITATIONS,
 } from "./soroban/validateContractWasm";
-export type { ValidatedContractWasm } from "./soroban/validateContractWasm";
+export type {
+  ValidatedContractWasm,
+  ContractWasmValidationReport,
+  ContractWasmValidationReportInput,
+  ContractWasmValidationConfig,
+} from "./soroban/validateContractWasm";
 export {
   validateDeployConfig,
   collectDeployConfigIssues,
@@ -1097,6 +1230,21 @@ export type {
 export {
   decodeContractEvent,
 } from "./soroban/decodeContractEvent";
+export {
+  mapContractEventTopics,
+  validateContractEventSchema,
+} from "./soroban/eventSchemaMapping";
+export type {
+  ContractEventSchema,
+  ContractEventSchemaEntry,
+  ContractEventSchemaBinding,
+  ContractEventTopicSchema,
+  ContractEventTopicType,
+  ContractEventSchemaMappingStatus,
+  MappedContractEvent,
+  MappedContractEventTopic,
+  MappedContractEventTopicStatus,
+} from "./soroban/eventSchemaMapping";
 export { getFactoryStatistics } from "./soroban/factoryStatistics";
 export type {
   FactoryStatistics,
@@ -1107,7 +1255,10 @@ export {
   invalidateContractReadCache,
 } from "./soroban/contractCallIdentity";
 export type { BuildContractDeployOptions } from "./soroban/deployContract";
-export { invokeBatchContracts } from "./soroban/invokeBatchContracts";
+export {
+  invokeBatchContracts,
+  summarizeBatchContractResults,
+} from "./soroban/invokeBatchContracts";
 export {
   simulateTransaction,
   simulateTransactionBatch,
@@ -1136,14 +1287,14 @@ export type {
   SimulationFeeField,
 } from "./soroban/simulationDiagnostics";
 export {
-  inspectAuthEntry,
-  diagnoseAuthorizationFailure,
-} from "./soroban/authEntryInspector";
+  contractSpecTypeToTypeScript,
+  generateTypedSorobanClient,
+} from "./soroban/contractClientGeneration";
 export type {
-  AuthEntryCredential,
-  AuthEntryInspection,
-  AuthorizationDiagnostic,
-} from "./soroban/authEntryInspector";
+  GeneratedSorobanParameter,
+  GeneratedSorobanMethod,
+  GeneratedSorobanClient,
+} from "./soroban/contractClientGeneration";
 export { getNftMetadata, clearNftMetadataCache } from "./soroban/nftMetadata";
 export type { NftMetadata, NftMetadataOptions } from "./soroban/nftMetadata";
 export {
@@ -1173,6 +1324,19 @@ export type {
   ContractStateDiff,
   ContractStateReader,
 } from "./soroban/stateSnapshots";
+export {
+  buildContractStateDiffView,
+  decodeXdrStateValue,
+  formatContractStateDiffText,
+} from "./soroban/stateDiffView";
+export type {
+  DecodedValueStatus,
+  ReadableXdrValue,
+  ReadableContractStateDiffEntry,
+  ReadableContractStateDiffSummary,
+  ReadableContractStateDiff,
+  ContractStateDiffViewOptions,
+} from "./soroban/stateDiffView";
 export {
   optimizeContractArgs,
   analyzeArgumentEncoding,
@@ -1214,6 +1378,9 @@ export type {
 export type {
   BatchContractInvocation,
   BatchContractResult,
+  BatchContractCallError,
+  BatchContractFailureStage,
+  BatchContractSummary,
   ContractAbi,
   ContractAbiField,
   ContractAbiMethod,
@@ -1234,11 +1401,42 @@ export type {
   SorobanPollConfig,
 } from "./soroban/types";
 
-// ─── Storage expiration tracking (#502) ──────────────────────────────────────
+// ─── Storage expiration tracking (#502, #51, #375) ───────────────────────────
 export {
   calculateStorageRent,
   renewContractStorage,
 } from "./soroban/storageExpiration";
+export {
+  classifyContractDataTtl,
+  buildContractDataTtlResult,
+  readContractDataWithTtl,
+  shouldRenewContractData,
+  evaluateTtlExtensionPolicy,
+  evaluateTtlExtensionFee,
+} from "./soroban/contractDataTtl";
+export type {
+  ContractDataTtlState,
+  ContractDataTtlResult,
+  ReadContractDataWithTtlOptions,
+  ContractStorageDurability,
+  TtlExtensionAction,
+  TtlExtensionPolicy,
+  TtlExtensionDecision,
+  TtlFeeEvaluation,
+} from "./soroban/contractDataTtl";
+
+// ─── TTL-aware contract data classification (#320 guide) ────────────────────
+export {
+  classifyContractDataTtl,
+  buildContractDataTtlResult,
+  readContractDataWithTtl,
+  shouldRenewContractData,
+} from "./soroban/contractDataTtl";
+export type {
+  ContractDataTtlState,
+  ContractDataTtlResult,
+  ReadContractDataWithTtlOptions,
+} from "./soroban/contractDataTtl";
 
 // ─── Response system ──────────────────────────────────────────────────────────
 
@@ -1370,6 +1568,7 @@ export {
   isLedgerExecutionError,
   classifyErrorDomain,
 } from "./shared/response";
+export { isCallerAbortError } from "./shared/abort";
 export type {
   RecoveryAttempt,
   RecoveryGuidance,
@@ -1515,7 +1714,30 @@ export {
   getSacBalance,
   buildSacTransfer,
   buildSacApprove,
+  getSacAssetBalance,
+  buildSacAssetTransfer,
+  buildSacAssetApprove,
 } from "./soroban/sacHelpers";
+export type { SacAssetCallContext } from "./soroban/sacHelpers";
+// ─── Early SAC asset metadata validation (#373) ──────────────────────────────
+export {
+  NATIVE_SAC_ASSET_CODE,
+  SAC_NETWORK_PASSPHRASES,
+  collectSacAssetMetadataIssues,
+  validateSacAssetMetadata,
+  resolveSacAssetMetadata,
+  sacAssetContractId,
+  describeSacAssetMetadata,
+} from "./soroban/sacAssetMetadata";
+export type {
+  SacAssetKind,
+  SacNetworkLabel,
+  SacAssetMetadataInput,
+  SacAssetMetadata,
+  SacAssetMetadataField,
+  SacAssetMetadataIssue,
+  SacAssetMetadataValidationResult,
+} from "./soroban/sacAssetMetadata";
 
 // ─── Multi-Contract Sequence Executor (#581) ───────────────────────────────────
 export {
@@ -1542,6 +1764,21 @@ export type {
   FeeBreakdown,
   FeeExplanation,
 } from "./soroban/feeExplainer";
+
+// ─── Resource Footprint Comparison (#360) ──────────────────────────────────────
+export {
+  compareResourceFootprints,
+  footprintFromSimulation,
+} from "./soroban/resourceFootprintComparison";
+export type {
+  ResourceFootprintSample,
+  ResourceFootprintSampleContext,
+  ResourceFootprintComparison,
+  ResourceFootprintMetricComparison,
+  ResourceFootprintMetricKey,
+  ResourceFootprintMetricUnit,
+  ResourceFootprintMetricStatus,
+} from "./soroban/resourceFootprintComparison";
 
 // ─── Contract Event Filter and Aggregation Engine (#583) ───────────────────────
 export {
@@ -1789,6 +2026,7 @@ export type {
   DiagnosticHealthStatus,
   DiagnosticCheckId,
   DiagnosticCheckResult,
+  DiagnosticFailureCategory,
   SdkHealthReport,
   DiagnosticsReport,
   SafeDiagnosticsExport,
@@ -1973,6 +2211,14 @@ export type {
   NetworkCapabilities,
   NetworkCapabilityCheckOptions,
 } from "./soroban/networkCapabilities";
+export {
+  NetworkCapabilityCache,
+  buildCapabilityCacheKey,
+  sharedNetworkCapabilityCache,
+} from "./soroban/networkCapabilityCache";
+export type {
+  NetworkCapabilityCacheOptions,
+} from "./soroban/networkCapabilityCache";
 
 // ─── Account health score and risk assessment (#590) ──────────────────────────
 export {
@@ -2135,7 +2381,7 @@ export type {
  */
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
-export type { LazyModule, LazyModuleName } from "./lazy";
+export type { LazyModule, LazyModuleName, LazyLoadOptions } from "./lazy";
 
 // ─── On-chain governance (#686, #785, #788) ──────────────────────────────────
 // The unrelated #456 stub module (src/governance/, permanent no-op
@@ -2256,3 +2502,71 @@ export type {
 // ─── Request Deduplication (#76) ─────────────────────────────────────────────
 export { createRequestDeduplicator } from "./network/requestDedup";
 export type { DedupConfig, RequestDeduplicator } from "./network/requestDedup";
+
+// ─── Normalized Soroban error identifiers (#374) ──────────────────────────────
+export {
+  SOROBAN_ERROR_IDENTIFIERS,
+  UNKNOWN_SOROBAN_ERROR_IDENTIFIER,
+  CONTRACT_ERROR_IDENTIFIER,
+  normalizeSorobanError,
+  normalizeDecodedContractError,
+  normalizeSorokitError,
+  describeSorobanErrorIdentifier,
+} from "./soroban/errorIdentifiers";
+export type {
+  SorobanErrorIdentifier,
+  SorobanErrorEvidenceKind,
+  SorobanErrorEvidence,
+  SorobanErrorProviderData,
+  NormalizedSorobanError,
+} from "./soroban/errorIdentifiers";
+
+// ─── Structured migration advisories from declared versions (#371) ────────────
+export {
+  parseDeclaredContractVersion,
+  compareDeclaredContractVersions,
+  recommendContractMigrationAdvisory,
+  contractMigrationAdvisoryFromSnapshots,
+  formatContractMigrationAdvisory,
+} from "./soroban/contractMigrationAdvisory";
+export type {
+  DeclaredContractMigrationStep,
+  DeclaredContractVersion,
+  ContractMigrationAdvisoryStatus,
+  ContractMigrationAdvisory,
+  ContractMigrationAdvisoryInput,
+} from "./soroban/contractMigrationAdvisory";
+
+// ─── Persisted submission state for server workers (#378) ─────────────────────
+export {
+  createInMemorySubmissionStateStore,
+  createHorizonSubmissionStatusProvider,
+  createSubmissionStateTracker,
+  serializeSubmissionState,
+  parseSubmissionState,
+} from "./transaction/submissionState";
+export type {
+  TransactionSubmissionState,
+  TransactionSubmissionRecord,
+  TransactionSubmissionError,
+  SubmissionStateStore,
+  SubmissionStatusProvider,
+  SubmissionResumeOutcome,
+  SubmissionStateTracker,
+  SubmissionStateTrackerOptions,
+} from "./transaction/submissionState";
+
+// ─── Readable contract state diff view (#345) ─────────────────────────────────
+export {
+  buildContractStateDiffView,
+  decodeXdrStateValue,
+  formatContractStateDiffText,
+} from "./soroban/stateDiffView";
+export type {
+  DecodedValueStatus,
+  ReadableXdrValue,
+  ReadableContractStateDiffEntry,
+  ReadableContractStateDiffSummary,
+  ReadableContractStateDiff,
+  ContractStateDiffViewOptions,
+} from "./soroban/stateDiffView";
