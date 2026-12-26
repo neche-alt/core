@@ -56,16 +56,49 @@ if (result.status === "error") {
 
 ## Renewal guidance
 
+> **Inspection vs. Extension:** Reading TTL (`classifyContractDataTtl`,
+> `readContractDataWithTtl`, `calculateStorageRent`) is read-only and free.
+> Extending TTL (`renewContractStorage` / `ExtendFootprintTTL`) is a
+> state-mutating transaction that incurs fees and requires simulation and
+> signing. The `estimatedRenewalCostStroops` field returned by
+> `calculateStorageRent` is only a rough pre-simulation heuristic — always
+> simulate the built transaction before signing.
+>
+> See [Contract Data TTL Extension Policy and Fees](./contract-ttl-extension-policy.md)
+> for the full decision workflow, simulation and fee budget checks, durability
+> rules, and handling of expired or unavailable ledger entries.
+
 ```ts
-import { shouldRenewContractData, calculateStorageRent, renewContractStorage } from "sorokit-core";
+import {
+  shouldRenewContractData,
+  calculateStorageRent,
+  evaluateTtlExtensionPolicy,
+  evaluateTtlExtensionFee,
+  renewContractStorage,
+  simulateTransaction,
+} from "sorokit-core";
 
 const rentResult = await calculateStorageRent([contractId], { rpcUrl, networkPassphrase });
 if (rentResult.status === "ok") {
   const entry = rentResult.data.entries[0];
-  if (shouldRenewContractData(entry.remainingLedgers, 10_000)) {
-    // Fewer than 10 000 ledgers (~2 days on Mainnet) remain — renew
-    const renewal = await renewContractStorage(contractId, 100_000, renewOptions);
-    // Sign and submit renewal.data.operationXdr
+  const decision = evaluateTtlExtensionPolicy(
+    rentResult.data.ledgerSequence,
+    entry?.liveUntilLedgerSeq || undefined,
+    { renewThresholdLedgers: 10_000, extendToLedgers: 100_000, durability: "instance" },
+  );
+  if (decision.status === "ok" && decision.data.action === "extend") {
+    const renewal = await renewContractStorage(
+      contractId,
+      decision.data.recommendedExtendTo!,
+      renewOptions,
+    );
+    if (renewal.status === "ok") {
+      const sim = await simulateTransaction(rpcUrl, networkPassphrase, renewal.data.operationXdr);
+      if (sim.status === "ok") {
+        const feeCheck = evaluateTtlExtensionFee(sim.data, 5_000_000n);
+        // Sign and submit only when feeCheck.status === "ok" && feeCheck.data.approved
+      }
+    }
   }
 }
 ```
@@ -81,32 +114,35 @@ if (rentResult.status === "ok") {
   may expire. Set `thresholdLedgers` conservatively (at least 2–3× the expected
   submission latency in ledgers).
 
-## Ledger-aware TTL projection
+## Wall-clock TTL projection
 
-Use `projectContractDataTtl` when a dashboard or alert needs to evaluate a
-future ledger rather than only the ledger returned by the latest RPC response:
+Ledger TTL values measure progression in ledger sequence numbers, not wall-clock time.
+`projectTtlExpiry` converts remaining ledgers to an approximate wall-clock expiry using
+an explicit close-time assumption. The assumption defaults to 5 seconds per ledger
+(Stellar's target), but networks vary — always state which assumption you used.
 
 ```ts
-import { projectContractDataTtl } from "sorokit-core";
+import { projectTtlExpiry } from "sorokit-core";
 
-const projected = projectContractDataTtl(50_000, entry?.liveUntilLedgerSeq, {
-  targetLedger: 50_500,
-  // Optional: both fields are required together for a wall-clock estimate.
-  latestLedgerCloseTimeMs: response.latestLedgerCloseTimeMs,
-  ledgersPerSecond: 1, // caller-supplied network assumption
-});
+const result = projectTtlExpiry(
+  {
+    liveUntilLedgerSeq: entry.liveUntilLedgerSeq,
+    latestLedger: response.latestLedger,
+    ledgerCloseTimeSeconds: 5, // Testnet/Mainnet target; adjust for your network
+  },
+);
 
-if (projected.status === "error") {
-  throw projected.error;
+if (result.status === "error") {
+  // TTL missing or invalid inputs — handle before proceeding
+  console.error(result.error.message);
+} else {
+  const { projectedExpiryDate, remainingLedgers, assumptions, warning } = result.data;
+  if (warning) console.warn(warning); // ledger data may be stale
+  console.log(`Expires ~${projectedExpiryDate} (±network variance)`);
+  console.log(`Based on: ${assumptions.note}`);
 }
-console.log(projected.data.ttlState);
-console.log(projected.data.ledgerInputs);
-console.log(projected.data.uncertainty);
 ```
 
-The ledger result is authoritative and does not use wall-clock assumptions.
-The optional `estimatedExpirationAtMs` is only an estimate from explicitly
-supplied close time and ledger cadence. A missing TTL is returned as
-`ttlState: "missing"` with uncertainty; invalid ledger or assumption values
-return an error instead of a success-shaped fallback. A target ledger older
-than `latestLedger` is reported as stale and is not silently replaced.
+> **Note:** `projectedExpiryDate` is an approximation. Ledger close times vary by
+> network conditions. Do not rely on this value for contract authorization decisions;
+> use it for display and renewal scheduling only.

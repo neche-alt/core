@@ -1,5 +1,15 @@
 import { Asset, Memo } from "@stellar/stellar-sdk";
 export { AtomicOrchestrator, orchestrate } from "./atomicOrchestrator";
+export {
+  buildTransactionDiagnosticSummary,
+  serializeDiagnosticSummary,
+  copyDiagnosticSummaryToClipboard,
+} from "./diagnosticSummary";
+export type {
+  TransactionDiagnosticSummary,
+  DiagnosticSummaryInput,
+  DiagnosticOperation,
+} from "./diagnosticSummary";
 export type {
   AtomicExecutionResult,
   AtomicFailureContext,
@@ -111,8 +121,26 @@ export {
   clearReplayProtection,
   getReplayProtectionStats,
 } from "./submitTransaction";
-export type { ReplayProtectionStats } from "./submitTransaction";
+export type { ReplayProtectionStats, SubmitTransactionOptions } from "./submitTransaction";
 export { getTransactionStatus } from "./status";
+// ─── Persisted submission state for server workers (#378) ─────────────────────
+export {
+  createInMemorySubmissionStateStore,
+  createHorizonSubmissionStatusProvider,
+  createSubmissionStateTracker,
+  serializeSubmissionState,
+  parseSubmissionState,
+} from "./submissionState";
+export type {
+  TransactionSubmissionState,
+  TransactionSubmissionRecord,
+  TransactionSubmissionError,
+  SubmissionStateStore,
+  SubmissionStatusProvider,
+  SubmissionResumeOutcome,
+  SubmissionStateTracker,
+  SubmissionStateTrackerOptions,
+} from "./submissionState";
 export { estimateFee } from "./estimateFee";
 export {
   analyzeTransactionCosts,
@@ -322,6 +350,20 @@ export {
   resolveNetworkBaseFee,
 } from "./feePolicy";
 export {
+  formatFeeEstimatePresentation,
+  formatStroopsToExactXlm,
+  DEFAULT_LARGE_FEE_WARNING_STROOPS,
+  STROOPS_PER_XLM_BIGINT,
+} from "./feePresentation";
+export type {
+  FeeChargeKind,
+  FeeUncertaintyLevel,
+  FeePresentationInput,
+  FeeUncertaintyInfo,
+  FeeDevtoolsSummary,
+  FormattedFeePresentation,
+} from "./feePresentation";
+export {
   findSwapPath,
   buildPathPaymentTransaction,
   describeRouterSwapFailure,
@@ -445,6 +487,30 @@ export {
   dispatchTransactionEvent,
   verifySignature,
 } from "./webhooks";
+
+// ─── Transaction submission lifecycle callbacks (#278) ────────────────────────
+export {
+  onTransactionLifecycle,
+  clearLifecycleListeners,
+  getLifecycleListenerCount,
+  emitLifecycleEvent,
+  generateSubmissionId,
+} from "./lifecycleCallbacks";
+export type {
+  TransactionLifecycleStage,
+  TransactionLifecycleOutcome,
+  TransactionLifecycleEventName,
+  TransactionLifecycleEvent,
+  TransactionLifecycleListener,
+  LifecycleUnsubscribe,
+  BuildingEvent,
+  SigningEvent,
+  SubmittingEvent,
+  ConfirmedEvent,
+  FailedEvent,
+  RejectedEvent,
+  TimedOutEvent,
+} from "./lifecycleCallbacks";
 
 // ─── Payment notifications (#fix.md) ──────────────────────────────────────────
 export {
@@ -773,6 +839,21 @@ export type {
   SigningRequest,
   SigningStatus,
 } from "./signingCoordinator";
+export {
+  buildMultiSigProgressView,
+  buildMultiSigProgressFromSigningRequest,
+} from "./multiSigProgress";
+export type {
+  MultiSigSignerStatus,
+  MultiSigCollectionStatus,
+  MultiSigSignerDescriptor,
+  MultiSigSignerFailure,
+  MultiSigProgressInput,
+  MultiSigSignerProgressItem,
+  MultiSigProgressA11y,
+  MultiSigProgressView,
+  SigningRequestProgressOptions,
+} from "./multiSigProgress";
 // ─── Transaction simulation and safe execution preview (#612) ─────────────────
 export { previewTransaction } from "./simulationPreview";
 export type {
