@@ -1,4 +1,13 @@
 export { getWalletCapabilities, WALLET_CAPABILITY_IDS } from "./capabilities";
+export {
+  getAdapterSetupGuide,
+  getAllAdapterSetupGuides,
+} from "./adapterSetupGuide";
+export type {
+  AdapterReadiness,
+  SetupStep,
+  AdapterSetupGuide,
+} from "./adapterSetupGuide";
 export { connectWallet } from "./connect";
 export { disconnectWallet } from "./disconnect";
 export { WalletConnectionManager } from "./connection";
@@ -7,8 +16,20 @@ export { signTransactionOffline } from "./signTransactionOffline";
 export { SigningRateLimiter } from "./signingRateLimiter";
 export type { SigningRateLimiterConfig, QueueState } from "./signingRateLimiter";
 export { createSigningChallenge, mergeSignatures } from "./signingDelegation";
-export { FreighterAdapter, XBullAdapter, LobstrAdapter, HanaAdapter, AlbedoAdapter, RabetAdapter } from "./adapters";
+export { FreighterAdapter, XBullAdapter, LobstrAdapter, HanaAdapter, AlbedoAdapter, RabetAdapter, WalletConnectAdapter } from "./adapters";
 export type { RabetProvider } from "./adapters";
+export {
+  SigningPromptQueue,
+  getSharedSigningPromptQueue,
+  resetSharedSigningPromptQueues,
+  DEFAULT_SIGNING_PROMPT_QUEUE_SIZE,
+} from "./adapters";
+export type {
+  SigningPromptMode,
+  SigningPromptQueueConfig,
+  SigningPromptQueueState,
+  SigningPromptRunOptions,
+} from "./adapters";
 export { WalletType } from "./types";
 export { generateDeviceFingerprint, evaluateDeviceTrust, DEFAULT_TRUST_THRESHOLD } from "./deviceTrust";
 export type { DeviceSignals, DeviceFingerprint, TrustHistoryEntry, TrustScoreOptions, TrustEvaluation } from "./deviceTrust";
@@ -796,3 +817,32 @@ export type {
   WalletAccountChangedEvent,
   WalletNetworkChangedEvent,
 } from "./eventEmitter";
+
+// ─── Wallet selection flow for unavailable adapters (#354) ───────────────────
+export {
+  buildWalletSelectionList,
+  selectWallet,
+  getWalletButtonAriaProps,
+  getWalletStatusAriaProps,
+} from "./walletSelection";
+export type {
+  WalletAvailabilityStatus,
+  WalletInstallHint,
+  WalletSelectionEntry,
+  WalletSelectionResult,
+  WalletSelectionAvailableResult,
+  WalletSelectionUnavailableResult,
+  WalletButtonAriaProps,
+  WalletStatusAriaProps,
+} from "./walletSelection";
+
+// ─── Wallet permission summaries (#343) ───────────────────────────────────────
+export {
+  getWalletPermissionSummary,
+  getAllPermissionSummaries,
+} from "./permissionSummary";
+export type {
+  WalletOperationType,
+  PermissionItem,
+  WalletPermissionSummary,
+} from "./permissionSummary";

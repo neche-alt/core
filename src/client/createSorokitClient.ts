@@ -240,6 +240,7 @@ import {
   type OperationType,
 } from "../shared/config";
 import { runWithTimeout, isOperationTimeoutError } from "../shared/timeout";
+import { callerAbortResult } from "../shared/abort";
 import type { NetworkType } from "../network/config";
 import { checkNetworkHealth } from "../network";
 import { createRequestDeduplicator } from "../network/requestDedup";
@@ -328,6 +329,31 @@ export interface HealthCheckReport {
   networkHealth: NetworkHealthReport;
   /** Timestamp of the health check */
   timestamp: string;
+}
+
+/**
+ * Per-request execution options supporting timeout overrides and external
+ * cancellation propagation from server request handlers (#382).
+ */
+export interface RequestCallOptions {
+  /** Optional per-call timeout override in milliseconds. */
+  timeoutMs?: number | undefined;
+  /** Optional AbortSignal to cancel in-flight Horizon/RPC work. */
+  signal?: AbortSignal | undefined;
+}
+
+/**
+ * Backward-compatible call options argument: either a numeric timeout in ms
+ * or a structured {@link RequestCallOptions} object.
+ */
+export type CallOptionsOrTimeout = number | RequestCallOptions;
+
+/**
+ * Per-call options for `client.account.getAccountsBatch` (#382).
+ */
+export interface GetAccountsBatchCallOptions extends RequestCallOptions {
+  /** Maximum number of concurrent Horizon account fetches. */
+  concurrency?: number | undefined;
 }
 
 export interface SorokitClientConfig {
@@ -629,7 +655,8 @@ export interface SorokitClient {
   healthCheck(): Promise<SorokitResult<HealthCheckReport>>;
 
   readonly wallet: {
-    /** Connect and return WalletState */
+    /** Connect and return WalletState. Accepts `WalletConnectOptions`,
+     *  including `signal` to cancel a pending connection (#282). */
     connect(
       adapter: WalletAdapter,
       optionsOrTimeoutMs?:
@@ -715,17 +742,17 @@ export interface SorokitClient {
     /** Fetch full account info including all balances */
     get(
       publicKey: string,
-      timeoutMs?: number,
+      optionsOrTimeoutMs?: CallOptionsOrTimeout,
     ): Promise<SorokitResult<AccountInfo>>;
     /** Fetch full account info for multiple accounts in parallel */
     getAccountsBatch(
       publicKeys: string[],
-      timeoutMs?: number,
+      optionsOrTimeoutMs?: number | GetAccountsBatchCallOptions,
     ): Promise<SorokitResult<SorokitResult<AccountInfo>[]>>;
     /** Fetch balances only */
     getBalances(
       publicKey: string,
-      timeoutMs?: number,
+      optionsOrTimeoutMs?: CallOptionsOrTimeout,
     ): Promise<SorokitResult<AssetBalance[]>>;
     /**
      * Fetch balances with optional filtering by asset code, issuer, type,
@@ -734,7 +761,7 @@ export interface SorokitClient {
     getAssetBalances(
       publicKey: string,
       filter?: AssetBalanceFilter,
-      timeoutMs?: number,
+      optionsOrTimeoutMs?: CallOptionsOrTimeout,
     ): Promise<SorokitResult<AssetBalance[]>>;
     /** Assess signer security, recovery coverage, and native-balance reserve health. */
     calculateHealthScore(publicKey: string): Promise<SorokitResult<HealthData>>;
@@ -906,12 +933,12 @@ export interface SorokitClient {
     /** Submit a signed transaction XDR */
     submit(
       signedXdr: string,
-      options?: number | (MainnetSafetyOptions & { timeoutMs?: number }),
+      options?: number | (MainnetSafetyOptions & { timeoutMs?: number; submissionId?: string }),
     ): Promise<SorokitResult<TransactionResult>>;
     /** Alias for submit; accepts the same Mainnet safety options. */
     submitTransaction(
       signedXdr: string,
-      options?: number | (MainnetSafetyOptions & { timeoutMs?: number }),
+      options?: number | (MainnetSafetyOptions & { timeoutMs?: number; submissionId?: string }),
     ): Promise<SorokitResult<TransactionResult>>;
     /**
      * Preview a transaction's effects before submitting it: projected balance
@@ -1002,7 +1029,7 @@ export interface SorokitClient {
      */
     simulate(
       transactionXdr: string,
-      timeoutMs?: number,
+      optionsOrTimeoutMs?: CallOptionsOrTimeout,
     ): Promise<SorokitResult<SimulateTransactionResult>>;
     /**
      * Step 1 of the invoke pipeline.
@@ -1010,7 +1037,7 @@ export interface SorokitClient {
      */
     prepare(
       params: ContractInvokeParams,
-      timeoutMs?: number,
+      optionsOrTimeoutMs?: CallOptionsOrTimeout,
     ): Promise<SorokitResult<PreparedContractCall>>;
     /**
      * Step 3 of the invoke pipeline.
@@ -1037,7 +1064,7 @@ export interface SorokitClient {
     /** Read contract data — no signing required */
     read(
       params: ContractReadParams,
-      timeoutMs?: number,
+      optionsOrTimeoutMs?: CallOptionsOrTimeout,
     ): Promise<SorokitResult<ContractCallResult>>;
     /**
      * Stream contract events in near real-time via the Soroban RPC `getEvents`
@@ -1131,6 +1158,32 @@ function isValidUrlString(urlStr: string): boolean {
 }
 
 /**
+ * Human-readable description of the URL shape accepted for horizonUrl / rpcUrl.
+ * Included in every network-URL validation error so callers know what to fix.
+ */
+const NETWORK_URL_RULE =
+  "Expected a valid HTTPS URL (e.g. https://horizon.example.com), " +
+  "or an HTTP URL on localhost / 127.0.0.1 for local development " +
+  "(e.g. http://localhost:8000). Plain HTTP on public hosts, non-HTTP(S) " +
+  "protocols, and malformed strings are not accepted.";
+
+/**
+ * Return a safe representation of a URL for use in error messages.
+ * Strips query parameters so API keys or auth tokens embedded as
+ * `?apiKey=…` are never echoed back to the caller.
+ */
+function sanitizeUrlForError(value: unknown): string {
+  if (typeof value !== "string") return String(value);
+  try {
+    const u = new URL(value);
+    return `${u.protocol}//${u.host}${u.pathname}`.replace(/\/$/, "");
+  } catch {
+    const truncated = value.length > 60 ? `${value.slice(0, 60)}…` : value;
+    return `"${truncated}"`;
+  }
+}
+
+/**
  * Validate client configuration on startup (#137).
  * Checks required fields, types, URL formats, and optional interface implementations.
  */
@@ -1171,7 +1224,8 @@ export function validateClientConfig(
     ) {
       return err(
         SorokitErrorCode.INVALID_CONFIG,
-        `Invalid horizonUrl: ${String(config.horizonUrl)}`,
+        `Invalid horizonUrl (${sanitizeUrlForError(config.horizonUrl)}). ` +
+          NETWORK_URL_RULE,
       );
     }
   }
@@ -1180,7 +1234,8 @@ export function validateClientConfig(
     if (typeof config.rpcUrl !== "string" || !isValidUrlString(config.rpcUrl)) {
       return err(
         SorokitErrorCode.INVALID_CONFIG,
-        `Invalid rpcUrl: ${String(config.rpcUrl)}`,
+        `Invalid rpcUrl (${sanitizeUrlForError(config.rpcUrl)}). ` +
+          NETWORK_URL_RULE,
       );
     }
   }
@@ -1406,14 +1461,15 @@ export function createSorokitClient(
   ) {
     return err(
       SorokitErrorCode.INVALID_CONFIG,
-      `Invalid horizonUrl: ${String(horizonUrl)}`,
+      `Invalid horizonUrl (${sanitizeUrlForError(horizonUrl)}). ` +
+        NETWORK_URL_RULE,
     );
   }
 
   if (!rpcUrl || typeof rpcUrl !== "string" || !isValidUrlString(rpcUrl)) {
     return err(
       SorokitErrorCode.INVALID_CONFIG,
-      `Invalid rpcUrl: ${String(rpcUrl)}`,
+      `Invalid rpcUrl (${sanitizeUrlForError(rpcUrl)}). ` + NETWORK_URL_RULE,
     );
   }
 
@@ -1515,8 +1571,50 @@ export function createSorokitClient(
       ? new TokenBucketRateLimiter(config.maxTxPerSecond)
       : null;
 
+  const resolveCallOptions = (
+    input: CallOptionsOrTimeout | undefined,
+  ): { timeoutMs?: number | undefined; signal?: AbortSignal | undefined } => {
+    if (typeof input === "number") {
+      return { timeoutMs: input };
+    }
+    return {
+      timeoutMs: input?.timeoutMs,
+      signal: input?.signal,
+    };
+  };
+
+  const mergeSignals = (
+    first: AbortSignal | undefined,
+    second: AbortSignal | undefined,
+  ): { signal: AbortSignal | undefined; cleanup: () => void } => {
+    if (!first) return { signal: second, cleanup: () => {} };
+    if (!second || first === second) return { signal: first, cleanup: () => {} };
+    if (first.aborted) return { signal: first, cleanup: () => {} };
+    if (second.aborted) return { signal: second, cleanup: () => {} };
+
+    const controller = new AbortController();
+    const onFirst = (): void => {
+      second.removeEventListener("abort", onSecond);
+      controller.abort((first as { reason?: unknown }).reason);
+    };
+    const onSecond = (): void => {
+      first.removeEventListener("abort", onFirst);
+      controller.abort((second as { reason?: unknown }).reason);
+    };
+    first.addEventListener("abort", onFirst, { once: true });
+    second.addEventListener("abort", onSecond, { once: true });
+    return {
+      signal: controller.signal,
+      cleanup: () => {
+        first.removeEventListener("abort", onFirst);
+        second.removeEventListener("abort", onSecond);
+      },
+    };
+  };
+
   /**
-   * Enforce the operation timeout window (#392).
+   * Enforce the operation timeout window (#392) and propagate caller
+   * cancellation signals (#382).
    * Precedence: per-call timeoutMs > config.timeoutMs > config.defaultTimeoutMs
    * > per-operation default > 30 s. Timed-out requests are aborted where
    * supported (the signal is forwarded into Horizon/RPC fetch) and surface as
@@ -1524,10 +1622,12 @@ export function createSorokitClient(
    */
   const guard = <T>(
     opType: OperationType,
-    perCallMs: number | undefined,
+    callOptions: CallOptionsOrTimeout | undefined,
     run: (signal?: AbortSignal) => Promise<SorokitResult<T>>,
-  ): Promise<SorokitResult<T>> =>
-    runWithTimeout(
+  ): Promise<SorokitResult<T>> => {
+    const { timeoutMs: perCallMs, signal: externalSignal } =
+      resolveCallOptions(callOptions);
+    return runWithTimeout(
       resolveOperationTimeout(
         opType,
         perCallMs ?? null,
@@ -1535,18 +1635,29 @@ export function createSorokitClient(
         globalTimeout ?? null,
       ),
       run,
+      externalSignal,
     ).catch((cause) => {
-      if (!isOperationTimeoutError(cause)) throw cause;
-      logger.warn("operation.timeout", {
-        operation: opType,
-        timeoutMs: cause.timeoutMs,
-      });
-      return err(
-        SorokitErrorCode.OPERATION_TIMEOUT,
-        cause.message,
-        cause,
-      ) as SorokitResult<T>;
+      if (isOperationTimeoutError(cause)) {
+        logger.warn("operation.timeout", {
+          operation: opType,
+          timeoutMs: cause.timeoutMs,
+        });
+        return err(
+          SorokitErrorCode.OPERATION_TIMEOUT,
+          cause.message,
+          cause,
+        ) as SorokitResult<T>;
+      }
+      if (externalSignal?.aborted) {
+        return err(
+          SorokitErrorCode.NETWORK_ERROR,
+          `Operation cancelled: ${cause instanceof Error ? cause.message : String(cause)}`,
+          cause,
+        ) as SorokitResult<T>;
+      }
+      throw cause;
     });
+  };
 
   logger.info(
     "client.create",
@@ -1848,6 +1959,20 @@ export function createSorokitClient(
             : optionsOrTimeoutMs;
         const timeoutMs = connectOpts?.timeoutMs;
 
+        // Caller-aborted connections (#282) never fall back to a cached or
+        // persisted wallet state: an aborted request must stay an error, not
+        // a success-shaped shortcut, and no adapter prompt may be opened.
+        if (connectOpts?.signal?.aborted) {
+          return Promise.resolve(
+            applyTx(
+              callerAbortResult<WalletState>(
+                `${adapter.walletType} connection`,
+                connectOpts.signal,
+              ),
+            ),
+          );
+        }
+
         const action = () => {
           // Try cache-based recovery first
           if (cache) {
@@ -2090,8 +2215,12 @@ export function createSorokitClient(
             signal,
           ),
         ),
-      getAccountsBatch: (publicKeys, timeoutMs) =>
-        guard("account_get_batch", timeoutMs, (signal) =>
+      getAccountsBatch: (publicKeys, optionsOrTimeoutMs) => {
+        const batchConcurrency =
+          typeof optionsOrTimeoutMs === "object" && optionsOrTimeoutMs !== null
+            ? optionsOrTimeoutMs.concurrency
+            : undefined;
+        return guard("account_get_batch", optionsOrTimeoutMs, (signal) =>
           withErrorHandling(
             errorHandler,
             {
@@ -2107,10 +2236,14 @@ export function createSorokitClient(
                   getAccountsBatch(horizonUrl, publicKeys, {
                     signal,
                     ...(cache && { cache }),
+                    ...(batchConcurrency !== undefined
+                      ? { concurrency: batchConcurrency }
+                      : {}),
                   }),
               ),
           ).then(applyTx),
-        ),
+        );
+      },
       getBalances: (publicKey, timeoutMs) =>
         guard("account_get_balances", timeoutMs, (signal) =>
           deduplicator.deduplicate(
@@ -2703,11 +2836,11 @@ export function createSorokitClient(
               ),
           ).then(applyTx),
         ),
-      simulate: (transactionXdr, timeoutMs) =>
-        guard("soroban_simulate", timeoutMs, (signal) =>
+      simulate: (transactionXdr, optionsOrTimeoutMs) =>
+        guard("soroban_simulate", optionsOrTimeoutMs, (signal) =>
           deduplicator.deduplicate(
             ["soroban.simulate", rpcUrl, networkPassphrase, transactionXdr],
-            () =>
+            (dedupSignal) =>
               withErrorHandling(
                 errorHandler,
                 { functionName: "soroban.simulate" },
@@ -2716,28 +2849,43 @@ export function createSorokitClient(
                     rpcUrl,
                     networkPassphrase,
                     transactionXdr,
+                    dedupSignal ? { signal: dedupSignal } : undefined,
                   ),
               ).then(applyTx),
             signal,
           ),
         ),
-      prepare: (params, timeoutMs) =>
-        guard("soroban_prepare", timeoutMs, () =>
-          withErrorHandling(
-            errorHandler,
-            {
-              functionName: "soroban.prepare",
-              params: { contractId: params.contractId, method: params.method },
-            },
-            async () =>
-              (await import("../soroban")).prepareContractCall(
-                rpcUrl,
-                networkConfig,
-                horizonUrl,
-                params,
-              ),
-          ).then(applyTx),
-        ),
+      prepare: (params, optionsOrTimeoutMs) => {
+        const callOpts = resolveCallOptions(optionsOrTimeoutMs);
+        const merged = mergeSignals(params.signal, callOpts.signal);
+        return guard(
+          "soroban_prepare",
+          {
+            ...(callOpts.timeoutMs !== undefined
+              ? { timeoutMs: callOpts.timeoutMs }
+              : {}),
+            ...(merged.signal !== undefined ? { signal: merged.signal } : {}),
+          },
+          (signal) =>
+            withErrorHandling(
+              errorHandler,
+              {
+                functionName: "soroban.prepare",
+                params: { contractId: params.contractId, method: params.method },
+              },
+              async () =>
+                (await import("../soroban")).prepareContractCall(
+                  rpcUrl,
+                  networkConfig,
+                  horizonUrl,
+                  {
+                    ...params,
+                    ...(signal !== undefined ? { signal } : {}),
+                  },
+                ),
+            ).then(applyTx),
+        ).finally(merged.cleanup);
+      },
       execute: (signedXdr, pollConfig, timeoutMs, safetyOptions) =>
         guard("soroban_execute", timeoutMs, () =>
           withErrorHandling(
@@ -2789,38 +2937,53 @@ export function createSorokitClient(
             },
           ).then(applyTx),
         ),
-      read: (params, timeoutMs) =>
-        guard("soroban_read", timeoutMs, (signal) =>
-          deduplicator.deduplicate(
-            ["soroban.read", rpcUrl, params],
-            () =>
-              withErrorHandling(
-                errorHandler,
-                {
-                  functionName: "soroban.read",
-                  params: {
-                    contractId: params.contractId,
-                    method: params.method,
-                  },
-                },
-                async () => {
-                  const stateTracker = await getContractStateTracker();
-                  return (await import("../soroban")).readContract(
-                    rpcUrl,
-                    horizonUrl,
-                    networkConfig,
-                    {
-                      ...params,
-                      ...(params.stateTracker === undefined && stateTracker
-                        ? { stateTracker }
-                        : {}),
+      read: (params, optionsOrTimeoutMs) => {
+        const callOpts = resolveCallOptions(optionsOrTimeoutMs);
+        const merged = mergeSignals(params.signal, callOpts.signal);
+        const { signal: _paramsSignal, ...dedupParams } = params;
+        return guard(
+          "soroban_read",
+          {
+            ...(callOpts.timeoutMs !== undefined
+              ? { timeoutMs: callOpts.timeoutMs }
+              : {}),
+            ...(merged.signal !== undefined ? { signal: merged.signal } : {}),
+          },
+          (signal) =>
+            deduplicator.deduplicate(
+              ["soroban.read", rpcUrl, dedupParams],
+              (dedupSignal) =>
+                withErrorHandling(
+                  errorHandler,
+                  {
+                    functionName: "soroban.read",
+                    params: {
+                      contractId: params.contractId,
+                      method: params.method,
                     },
-                  );
-                },
-              ).then(applyTx),
-            signal,
-          ),
-        ),
+                  },
+                  async () => {
+                    const stateTracker = await getContractStateTracker();
+                    return (await import("../soroban")).readContract(
+                      rpcUrl,
+                      horizonUrl,
+                      networkConfig,
+                      {
+                        ...params,
+                        ...(dedupSignal !== undefined
+                          ? { signal: dedupSignal }
+                          : {}),
+                        ...(params.stateTracker === undefined && stateTracker
+                          ? { stateTracker }
+                          : {}),
+                      },
+                    );
+                  },
+                ).then(applyTx),
+              signal,
+            ),
+        ).finally(merged.cleanup);
+      },
       streamContractEventsRealTime: async function* (contractId, options) {
         logger.debug("soroban.streamContractEventsRealTime", { contractId });
         const queue: ContractEvent[][] = [];
