@@ -117,27 +117,46 @@ import type {
 } from "sorokit-core/soroban";
 ```
 
-## Generating typed client interfaces
+## CI drift detection
 
-To derive TypeScript input and result interfaces from the same normalized spec:
+Use the bundled script to compare spec files in CI without a live network
+connection. Commit a baseline spec JSON alongside your generated client, then
+fetch the candidate from the network before running the check.
 
-```ts
-import { generateTypedSorobanClient } from "sorokit-core";
-
-const generated = generateTypedSorobanClient(contractSpec);
-if (generated.status === "error") {
-  console.error(generated.error.message);
-} else {
-  console.log(generated.data.source);
-  console.log(generated.data.methods);
-}
+```yaml
+# .github/workflows/contract-spec-drift.yml (excerpt)
+- name: Check contract spec drift
+  run: node scripts/check-contract-spec-drift.mjs baseline-spec.json candidate-spec.json
 ```
 
-Generation derives parameter/result declarations without performing XDR
-conversion or network calls. Use the returned `specType` and `typescriptType`
-metadata to coordinate your existing encoder/decoder.
+The script exits `0` for identical or compatible specs and `1` for breaking
+changes. Pass `--json` to get a machine-readable report:
 
-Supported primitives include address, bool, integer families, string, symbol,
-bytes, void, nested vec/option/map, and tuple syntax. Unsupported spec types
-return a `SorokitResult` error naming the method and type; they are not silently
-mapped to `unknown`. Generated types do not approve or authorize contract calls.
+```bash
+node scripts/check-contract-spec-drift.mjs baseline.json candidate.json --json
+# {
+#   "status": "incompatible",
+#   "breaking": ["Function 'transfer' parameter types changed from ..."],
+#   ...
+# }
+```
+
+### Fetching the candidate spec
+
+The check is offline-only. Fetch the candidate from the deployed contract
+before running it. For example using the Stellar CLI:
+
+```bash
+stellar contract info \
+  --id <CONTRACT_ID> \
+  --rpc-url https://soroban-testnet.stellar.org \
+  --network-passphrase "Test SDF Network ; September 2015" \
+  --output json > candidate-spec.json
+
+node scripts/check-contract-spec-drift.mjs \
+  fixtures/contract-specs/baseline.json candidate-spec.json
+```
+
+The workflow in `.github/workflows/contract-spec-drift.yml` runs the library
+tests on every PR that touches spec files, ensuring the comparison logic
+itself stays correct.
